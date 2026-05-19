@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Plus, Search, Edit2, Trash2, CreditCard, Eye, MoreVertical, Filter } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { deleteUser, calcUserTotal, getPaidAmount, getUserStatus, formatMoney, formatDate, calcWorkingDays, calcEndDate, getPaymentsByUser, getEffectiveSub } from '../utils/storage';
+import { deleteUser, calcUserTotal, getPaidAmount, getUserStatus, formatMoney, formatDate, calcWorkingDays, calcEndDate, getPaymentsByUser, getEffectiveSub, getSubscriptions } from '../utils/storage';
 import UserModal from '../components/UserModal';
 import PaymentModal from '../components/PaymentModal';
+import CalendarModal from '../components/CalendarModal';
 
 const STATUS_LABELS = { active: 'Faol', pending: 'Kutilmoqda', expired: 'Tugagan', inactive: 'Nofaol' };
 const STATUS_BADGE = { active: 'badge-green', pending: 'badge-blue', expired: 'badge-red', inactive: 'badge-orange' };
@@ -12,19 +13,46 @@ export default function UsersPage() {
   const { users, refresh, toast } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [genderFilter, setGenderFilter] = useState('all'); // 'all' | 'male' | 'female'
+  const [ageSort, setAgeSort] = useState(0);    // 0=off, 1=asc, 2=desc
+  const [paySort, setPaySort] = useState(0);    // 0=off, 1=asc(oz→ko'p), 2=desc(ko'p→oz)
   const [showAdd, setShowAdd] = useState(false);
   const [editUser, setEditUser] = useState(null);
   const [payUser, setPayUser] = useState(null);
   const [detailUser, setDetailUser] = useState(null);
+  const [calendarUser, setCalendarUser] = useState(null);
 
-  const filtered = users.filter(u => {
+  const cycleSort = (cur, set) => set(cur === 0 ? 1 : cur === 1 ? 2 : 0);
+
+  const getAge = u => {
+    if (!u.birthYear) return null;
+    return new Date().getFullYear() - parseInt(u.birthYear);
+  };
+
+  let filtered = users.filter(u => {
     const matchSearch = u.name?.toLowerCase().includes(search.toLowerCase()) ||
       u.login?.toLowerCase().includes(search.toLowerCase()) ||
       u.region?.toLowerCase().includes(search.toLowerCase());
     const status = getUserStatus(u);
     const matchFilter = filter === 'all' || status === filter;
-    return matchSearch && matchFilter;
+    const matchGender = genderFilter === 'all' || u.gender === genderFilter;
+    return matchSearch && matchFilter && matchGender;
   });
+
+  // Apply sorts (pay sort takes priority if both active, else age sort)
+  if (paySort !== 0) {
+    filtered = [...filtered].sort((a, b) => {
+      const aDebt = calcUserTotal(a) - getPaidAmount(a.id);
+      const bDebt = calcUserTotal(b) - getPaidAmount(b.id);
+      return paySort === 1 ? aDebt - bDebt : bDebt - aDebt;
+    });
+  } else if (ageSort !== 0) {
+    filtered = [...filtered].sort((a, b) => {
+      const aAge = getAge(a) ?? 0;
+      const bAge = getAge(b) ?? 0;
+      return ageSort === 1 ? aAge - bAge : bAge - aAge;
+    });
+  }
 
   const handleDelete = (u) => {
     if (!confirm(`${u.name} o'chirilsinmi?`)) return;
@@ -46,18 +74,77 @@ export default function UsersPage() {
       </div>
 
       {/* Filters */}
-      <div className="card" style={{ padding: '14px 16px', marginBottom: 20, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div className="search-box" style={{ flex: 1, minWidth: 200 }}>
-          <Search size={16} />
-          <input placeholder="Ism, login yoki viloyat bo'yicha qidirish..." value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="card" style={{ padding: '14px 16px', marginBottom: 20 }}>
+        {/* Row 1: search + status */}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <div className="search-box" style={{ flex: 1, minWidth: 200 }}>
+            <Search size={16} />
+            <input placeholder="Ism, login yoki viloyat bo'yicha qidirish..." value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[['all','Hammasi'],['active','Faol'],['pending','Kutilmoqda'],['expired','Tugagan']].map(([val, label]) => (
+              <button key={val} onClick={() => setFilter(val)}
+                className={`btn btn-sm ${filter === val ? 'btn-primary' : 'btn-ghost'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {[['all','Hammasi'],['active','Faol'],['pending','Kutilmoqda'],['expired','Tugagan']].map(([val, label]) => (
-            <button key={val} onClick={() => setFilter(val)}
-              className={`btn btn-sm ${filter === val ? 'btn-primary' : 'btn-ghost'}`}>
-              {label}
+
+        {/* Row 2: extra filters */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          {/* Gender */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>Jinsi:</span>
+            {[['all','Hammasi'],['male','Erkak'],['female','Ayol']].map(([val, label]) => (
+              <button key={val} onClick={() => setGenderFilter(val)}
+                className={`btn btn-sm ${genderFilter === val ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ fontSize: 12, padding: '4px 10px' }}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ width: 1, height: 24, background: 'var(--border)', margin: '0 4px' }} />
+
+          {/* Age sort */}
+          <button
+            onClick={() => cycleSort(ageSort, setAgeSort)}
+            className={`btn btn-sm ${ageSort !== 0 ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ fontSize: 12, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4 }}
+          >
+            Yoshi
+            {ageSort === 0 && <span style={{ opacity: 0.5, fontSize: 11 }}>↕</span>}
+            {ageSort === 1 && <span>↑</span>}
+            {ageSort === 2 && <span>↓</span>}
+          </button>
+
+          {/* Pay sort */}
+          <button
+            onClick={() => cycleSort(paySort, setPaySort)}
+            className={`btn btn-sm ${paySort !== 0 ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ fontSize: 12, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4 }}
+          >
+            Qarz
+            {paySort === 0 && <span style={{ opacity: 0.5, fontSize: 11 }}>↕</span>}
+            {paySort === 1 && <span>↑ oz→ko'p</span>}
+            {paySort === 2 && <span>↓ ko'p→oz</span>}
+          </button>
+
+          {/* Reset extra filters */}
+          {(genderFilter !== 'all' || ageSort !== 0 || paySort !== 0) && (
+            <button
+              onClick={() => { setGenderFilter('all'); setAgeSort(0); setPaySort(0); }}
+              className="btn btn-sm btn-ghost"
+              style={{ fontSize: 12, padding: '4px 10px', color: 'var(--danger)' }}
+            >
+              ✕ Tozalash
             </button>
-          ))}
+          )}
+
+          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
+            {filtered.length} ta natija
+          </span>
         </div>
       </div>
 
@@ -87,7 +174,9 @@ export default function UsersPage() {
                 const paidPct = total > 0 ? Math.round((paid/total)*100) : 0;
                 const status = getUserStatus(u);
                 const sub = getEffectiveSub(u);
-                const endDate = calcEndDate(sub?.startDate, sub?.months, sub?.weekDays);
+                const subs = getSubscriptions(u);
+                const lastSub = subs.length > 0 ? subs[subs.length - 1] : sub;
+                const endDate = calcEndDate(lastSub?.startDate, lastSub?.months, lastSub?.weekDays);
                 const totalDays = calcWorkingDays(u);
                 const initials = `${u.firstName?.[0]||''}${u.lastName?.[0]||''}`.toUpperCase();
                 const colors = ['stat-icon-green','stat-icon-blue','stat-icon-orange','stat-icon-red'];
@@ -132,7 +221,7 @@ export default function UsersPage() {
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button className="btn btn-icon btn-ghost btn-sm" onClick={() => setDetailUser(u)} title="Ko'rish"><Eye size={15} /></button>
+                        <button className="btn btn-icon btn-ghost btn-sm" onClick={() => setCalendarUser(u)} title="Jadval"><Eye size={15} /></button>
                         <button className="btn btn-icon btn-ghost btn-sm" onClick={() => setEditUser(u)} title="Tahrirlash"><Edit2 size={15} /></button>
                         <button className="btn btn-icon btn-sm" style={{ background: 'var(--primary-light)', color: 'var(--primary)', border: 'none' }} onClick={() => setPayUser(u)} title="To'lov">
                           <CreditCard size={15} />
@@ -193,6 +282,7 @@ export default function UsersPage() {
       {showAdd && <UserModal onClose={() => setShowAdd(false)} />}
       {editUser && <UserModal user={editUser} onClose={() => setEditUser(null)} />}
       {payUser && <PaymentModal user={payUser} onClose={() => setPayUser(null)} />}
+      {calendarUser && <CalendarModal user={calendarUser} onClose={() => setCalendarUser(null)} />}
     </div>
   );
 }

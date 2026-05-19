@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { X, User, Calendar, MapPin, Clock, DollarSign, RefreshCw, Plus, Lock } from 'lucide-react';
+import { X, User, Calendar, MapPin, Clock, DollarSign, RefreshCw, Plus, Lock, Trash2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
-import { regions, weekDays, mahallalar } from '../data/regions';
+import { regions, weekDays, weekDaysFull, mahallalar } from '../data/regions';
 import { addUser, updateUser, calcEndDate, calcWorkingDays, calcUserTotal, getSettings, getUserStatus, getSubscriptions, getEffectiveSub } from '../utils/storage';
 import { getTodayStr, parseDate } from '../utils/time';
 import { useApp } from '../context/AppContext';
@@ -59,10 +59,15 @@ export default function UserModal({ user, onClose }) {
   const settings = getSettings();
   const dailyPrice = settings.dailyPrice || 15000;
 
-  // Determine status and effective subscription before form init
-  const currentStatus = isEdit ? getUserStatus(user) : 'new';
+  // Local subscriptions state — drives all derived values; allows in-modal delete
+  const [localSubs, setLocalSubs] = useState(() => isEdit ? getSubscriptions(user) : []);
+  const [hoveredSubId, setHoveredSubId] = useState(null);
+
+  // Derive status from localSubs so deleting a sub re-evaluates correctly
+  const _fakeUser = { subscriptions: localSubs };
+  const effectiveSub = isEdit ? getEffectiveSub(_fakeUser) : null;
+  const currentStatus = isEdit ? getUserStatus(_fakeUser) : 'new';
   const isLocked = isEdit && (currentStatus === 'active' || currentStatus === 'expired');
-  const effectiveSub = isEdit ? getEffectiveSub(user) : null;
 
   const initPassword = isEdit ? (user?.password || '') : generatePassword();
 
@@ -98,8 +103,10 @@ export default function UserModal({ user, onClose }) {
   // Renewal state
   const [renewalMode, setRenewalMode] = useState(null); // null | 'plus1' | 'create'
   const nextStartDate = (() => {
-    if (!lockedEndDate) return getTodayStr();
-    const d = parseDate(lockedEndDate);
+    const lastSub = localSubs.length > 0 ? localSubs[localSubs.length - 1] : null;
+    const lastEnd = lastSub ? calcEndDate(lastSub.startDate, lastSub.months, lastSub.weekDays) : null;
+    if (!lastEnd) return getTodayStr();
+    const d = parseDate(lastEnd);
     d.setUTCDate(d.getUTCDate() + 1);
     return d.toISOString().split('T')[0];
   })();
@@ -117,10 +124,27 @@ export default function UserModal({ user, onClose }) {
       : [...renewal.weekDays, day]);
   };
 
-  const plus1Price = 12 * dailyPrice;
+  // +1: copy of effectiveSub — starts from nextStartDate (day after last sub), min today
+  const _today = getTodayStr();
+  const plus1StartDate = nextStartDate >= _today ? nextStartDate : _today;
+  const plus1Months = effectiveSub?.months || '1';
+  const plus1Price = parseInt(plus1Months) * 12 * dailyPrice;
+  const plus1EndDate = calcEndDate(plus1StartDate, plus1Months, effectiveSub?.weekDays);
+
   const renewalDays = parseInt(renewal.months) * 12;
   const renewalPrice = renewalDays * dailyPrice;
   const renewalEndDate = calcEndDate(renewal.startDate, renewal.months, renewal.weekDays);
+
+  // Overlap checker: does [newStart, newEnd] intersect any existing sub's range?
+  const checkOverlap = (newStart, newEnd) =>
+    localSubs.some(s => {
+      if (!s.startDate || !s.months) return false;
+      const sEnd = calcEndDate(s.startDate, s.months, s.weekDays);
+      return newStart <= sEnd && s.startDate <= newEnd;
+    });
+
+  const plus1Overlaps = !!(plus1StartDate && plus1EndDate && checkOverlap(plus1StartDate, plus1EndDate));
+  const renewalOverlaps = !!(renewal.startDate && renewalEndDate && checkOverlap(renewal.startDate, renewalEndDate));
 
   useEffect(() => {
     if (form.region) {
@@ -174,21 +198,26 @@ export default function UserModal({ user, onClose }) {
     };
 
     if (isEdit) {
-      const existingSubs = getSubscriptions(user);
+      const existingSubs = localSubs;
 
       if (isLocked && renewalMode === 'plus1') {
-        const updatedSubs = existingSubs.map(s => {
-          if (s.id !== effectiveSub.id) return s;
-          const newMonths = String(parseInt(s.months) + 1);
-          const subBase = s.totalExpected ?? (parseInt(s.months) * 12 * (s.dailyPrice || dailyPrice));
-          return { ...s, months: newMonths, totalExpected: subBase + plus1Price };
-        });
-        updateUser(user.id, { ...personalData, subscriptions: updatedSubs });
-        toast("+1 oy uzaytirildi! To'lov alohida qo'shiladi.", 'success');
+        if (plus1Overlaps) return toast("Bu sana oralig'i mavjud obuna bilan to'qnashmoqda!", 'error');
+        const newSub = {
+          id: uuidv4(),
+          startDate: plus1StartDate,
+          months: plus1Months,
+          weekDays: effectiveSub.weekDays,
+          startTime: effectiveSub.startTime,
+          dailyPrice,
+          totalExpected: plus1Price,
+        };
+        updateUser(user.id, { ...personalData, subscriptions: [...existingSubs, newSub] });
+        toast("Yangi obuna qo'shildi! To'lov alohida qo'shiladi.", 'success');
 
       } else if (isLocked && renewalMode === 'create') {
         if (!renewal.startDate) return toast('Yangi boshlanish sanasini kiriting!', 'error');
         if (renewal.weekDays.length < 3) return toast('Yangi obuna uchun kamida 3 kun tanlang!', 'error');
+        if (renewalOverlaps) return toast("Bu sana oralig'i mavjud obuna bilan to'qnashmoqda!", 'error');
         const newSub = {
           id: uuidv4(),
           startDate: renewal.startDate,
@@ -241,7 +270,7 @@ export default function UserModal({ user, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop">
       <div className="modal modal-lg">
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -392,48 +421,118 @@ export default function UserModal({ user, onClose }) {
                 )}
               </div>
 
-              {/* Locked: read-only current schedule */}
+              {/* Locked: subscription cards */}
               {isLocked ? (
                 <>
-                  <div className="form-row form-row-2">
-                    <div className="form-group">
-                      <label className="form-label">Boshlanish sanasi</label>
-                      <input value={effectiveSub?.startDate || ''} readOnly style={{ background: '#f8fafc', color: 'var(--text-secondary)' }} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Necha oy</label>
-                      <input value={effectiveSub ? `${effectiveSub.months} oy` : ''} readOnly style={{ background: '#f8fafc', color: 'var(--text-secondary)' }} />
-                    </div>
-                  </div>
-                  <div className="form-row form-row-2">
-                    <div className="form-group">
-                      <label className="form-label">Tugash sanasi</label>
-                      <input value={lockedEndDate || ''} readOnly style={{ background: '#f8fafc', color: 'var(--text-secondary)' }} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Mashg'ulot vaqti</label>
-                      <input value={effectiveSub?.startTime || ''} readOnly style={{ background: '#f8fafc', color: 'var(--text-secondary)' }} />
-                    </div>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Hafta kunlari</label>
-                    <div className="check-group" style={{ pointerEvents: 'none', opacity: 0.7 }}>
-                      {weekDays.map(d => (
-                        <label key={d.key} className={`check-pill ${(effectiveSub?.weekDays || []).includes(d.key) ? 'active' : ''}`}>
-                          <input type="checkbox" checked={(effectiveSub?.weekDays || []).includes(d.key)} readOnly />
-                          {d.label}
-                        </label>
-                      ))}
-                    </div>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+                    {localSubs.map((sub, i) => {
+                      const subEnd = calcEndDate(sub.startDate, sub.months, sub.weekDays);
+                      const today = getTodayStr();
+                      const subStatus = today < sub.startDate ? 'pending' : (subEnd && today > subEnd ? 'expired' : 'active');
+                      const isHov = hoveredSubId === i;
+                      const SC = {
+                        active:  { bg: '#f0fdf4', border: '#86efac', badgeColor: '#15803d', badgeBg: '#dcfce7', label: 'Faol' },
+                        expired: { bg: '#f8fafc', border: '#cbd5e1', badgeColor: '#475569', badgeBg: '#f1f5f9', label: 'Tugagan' },
+                        pending: { bg: '#eff6ff', border: '#93c5fd', badgeColor: '#1d4ed8', badgeBg: '#dbeafe', label: 'Kutilmoqda' },
+                      }[subStatus];
+                      const dayStr = sub.weekDays?.map(d => weekDaysFull[d]?.slice(0, 2)).join(', ') || '—';
+
+                      return (
+                        <div
+                          key={sub.id || i}
+                          style={{
+                            position: 'relative',
+                            background: SC.bg,
+                            border: `1.5px solid ${SC.border}`,
+                            borderRadius: 12,
+                            padding: '10px 12px',
+                            flex: '1 1 110px',
+                            minWidth: 100,
+                            maxWidth: isHov ? 180 : 150,
+                            cursor: 'default',
+                            transition: 'all 0.18s ease',
+                            transform: isHov ? 'scale(1.04)' : 'scale(1)',
+                            boxShadow: isHov ? '0 6px 20px rgba(0,0,0,0.13)' : '0 1px 3px rgba(0,0,0,0.06)',
+                            zIndex: isHov ? 3 : 1,
+                          }}
+                          onMouseEnter={() => setHoveredSubId(i)}
+                          onMouseLeave={() => setHoveredSubId(null)}
+                        >
+                          {/* Trash button on hover */}
+                          {isHov && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (localSubs.length <= 1) return toast("Oxirgi obunan o'chirib bo'lmaydi!", 'error');
+                                if (window.confirm(`Obuna ${i + 1} o'chirilsinmi?`)) {
+                                  setLocalSubs(prev => prev.filter((_, idx) => idx !== i));
+                                }
+                              }}
+                              style={{ position: 'absolute', top: 8, right: 8, background: '#fee2e2', border: 'none', borderRadius: 6, padding: '3px 5px', cursor: 'pointer', color: '#dc2626', display: 'flex', alignItems: 'center' }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+
+                          {/* Header */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>#{i + 1}</span>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: SC.badgeColor, background: SC.badgeBg, padding: '2px 8px', borderRadius: 20 }}>
+                              {SC.label}
+                            </span>
+                          </div>
+
+                          {/* Dates */}
+                          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+                            {sub.startDate}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
+                            → {subEnd}
+                          </div>
+
+                          {/* Details */}
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                            <div>{sub.months} oy · {parseInt(sub.months) * 12} sessiya</div>
+                            {isHov && (
+                              <>
+                                <div>{sub.startTime}</div>
+                                <div style={{ marginTop: 2, wordBreak: 'break-word' }}>{dayStr}</div>
+                              </>
+                            )}
+                            {!isHov && (
+                              <div>{sub.weekDays?.length || 0} kun/hafta</div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* +1 oy panel */}
                   {renewalMode === 'plus1' && (
-                    <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 12, padding: '14px 18px', marginTop: 12 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1d4ed8', marginBottom: 8 }}>+1 oy uzaytirish</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ background: plus1Overlaps ? '#fef2f2' : '#eff6ff', border: `1px solid ${plus1Overlaps ? '#fca5a5' : '#93c5fd'}`, borderRadius: 12, padding: '14px 18px', marginTop: 12 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: plus1Overlaps ? '#dc2626' : '#1d4ed8', marginBottom: 10 }}>Yangi obuna (ilgarigi kabi)</div>
+                      {plus1Overlaps && (
+                        <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 12, color: '#dc2626', fontWeight: 600 }}>
+                          ⚠ Bu sana oralig'i ({plus1StartDate} → {plus1EndDate}) mavjud obuna bilan to'qnashmoqda!
+                        </div>
+                      )}
+                      <div className="form-row form-row-2" style={{ marginBottom: 8 }}>
+                        <div>
+                          <div style={{ fontSize: 11, color: '#1e40af', marginBottom: 2 }}>Boshlanish</div>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: '#1d4ed8' }}>{plus1StartDate}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 11, color: '#1e40af', marginBottom: 2 }}>Tugash</div>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: '#1d4ed8' }}>{plus1EndDate || '—'}</div>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 13, color: '#1e40af', marginBottom: 8 }}>
+                        {plus1Months} oy · {parseInt(plus1Months) * 12} sessiya · Hafta kunlari: {(effectiveSub?.weekDays || []).length} ta
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ fontSize: 13, color: '#1e40af' }}>
-                          12 sessiya · Kunlik: {new Intl.NumberFormat('uz-UZ').format(dailyPrice)} so'm
+                          Kunlik: {new Intl.NumberFormat('uz-UZ').format(dailyPrice)} so'm
                         </div>
                         <div style={{ fontSize: 16, fontWeight: 800, color: '#1d4ed8' }}>
                           {new Intl.NumberFormat('uz-UZ').format(plus1Price)} so'm
@@ -444,8 +543,13 @@ export default function UserModal({ user, onClose }) {
 
                   {/* Yaratish panel */}
                   {renewalMode === 'create' && (
-                    <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12, padding: '14px 18px', marginTop: 12 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--primary-dark)', marginBottom: 12 }}>Yangi obuna</div>
+                    <div style={{ background: renewalOverlaps ? '#fef2f2' : '#f0fdf4', border: `1px solid ${renewalOverlaps ? '#fca5a5' : '#86efac'}`, borderRadius: 12, padding: '14px 18px', marginTop: 12 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: renewalOverlaps ? '#dc2626' : 'var(--primary-dark)', marginBottom: 12 }}>Yangi obuna</div>
+                      {renewalOverlaps && (
+                        <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: '#dc2626', fontWeight: 600 }}>
+                          ⚠ Bu sana oralig'i ({renewal.startDate} → {renewalEndDate}) mavjud obuna bilan to'qnashmoqda!
+                        </div>
+                      )}
                       <div className="form-row form-row-2">
                         <div className="form-group">
                           <label className="form-label">Boshlanish sanasi</label>
