@@ -156,12 +156,12 @@ export default function UsersPage() {
               <tr>
                 <th>#</th>
                 <th>A'zo</th>
-                <th>Viloyat / Tuman</th>
-                <th>Boshlanish</th>
-                <th>Tugash</th>
-                <th>Kunlar</th>
+                <th className="col-region">Viloyat / Tuman</th>
+                <th className="col-dates">Boshlanish</th>
+                <th className="col-dates">Tugash</th>
+                <th className="col-days">Kunlar</th>
                 <th>To'lov holati</th>
-                <th>Holat</th>
+                <th className="col-status">Holat</th>
                 <th>Amallar</th>
               </tr>
             </thead>
@@ -177,7 +177,8 @@ export default function UsersPage() {
                 const subs = getSubscriptions(u);
                 const lastSub = subs.length > 0 ? subs[subs.length - 1] : sub;
                 const endDate = calcEndDate(lastSub?.startDate, lastSub?.months, lastSub?.weekDays);
-                const totalDays = calcWorkingDays(u);
+                const totalDays = subs.reduce((sum, s) => sum + (parseInt(s.months || '0') * 12), 0);
+                const totalMonths = subs.reduce((sum, s) => sum + parseInt(s.months || '0'), 0);
                 const initials = `${u.firstName?.[0]||''}${u.lastName?.[0]||''}`.toUpperCase();
                 const colors = ['stat-icon-green','stat-icon-blue','stat-icon-orange','stat-icon-red'];
                 const bgs = ['#dcfce7','#eff6ff','#fff7ed','#fef2f2'];
@@ -196,15 +197,17 @@ export default function UsersPage() {
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td className="col-region">
                       <div style={{ fontSize: 13 }}>{u.region || '-'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{u.district || '-'}</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {u.district || '-'}{u.mahalla ? `, ${/mfy/i.test(u.mahalla) ? u.mahalla : `${u.mahalla} MFY`}` : ''}
+                      </div>
                     </td>
-                    <td style={{ fontSize: 13 }}>{formatDate(sub?.startDate)}</td>
-                    <td style={{ fontSize: 13 }}>{formatDate(endDate)}</td>
-                    <td>
+                    <td className="col-dates" style={{ fontSize: 13 }}>{formatDate(sub?.startDate)}</td>
+                    <td className="col-dates" style={{ fontSize: 13 }}>{formatDate(endDate)}</td>
+                    <td className="col-days">
                       <div style={{ fontWeight: 700, fontSize: 14 }}>{totalDays}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{sub?.months} oy</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{totalMonths} oy</div>
                     </td>
                     <td style={{ minWidth: 140 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
@@ -216,7 +219,7 @@ export default function UsersPage() {
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>/{formatMoney(total)}</div>
                     </td>
-                    <td>
+                    <td className="col-status">
                       <span className={`badge ${STATUS_BADGE[status]}`}>{STATUS_LABELS[status]}</span>
                     </td>
                     <td>
@@ -240,7 +243,10 @@ export default function UsersPage() {
       </div>
 
       {/* Mobile Cards */}
-      <div style={{ display: 'none' }} className="show-mobile">
+      <div className="show-mobile">
+        {filtered.length === 0 && (
+          <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>A'zolar topilmadi</div>
+        )}
         {filtered.map((u, i) => {
           const total = calcUserTotal(u);
           const paid = getPaidAmount(u.id);

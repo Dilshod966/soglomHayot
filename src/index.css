@@ -101,6 +101,7 @@ input::placeholder { color: var(--text-muted); }
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 /* Badge */
@@ -154,7 +155,9 @@ input::placeholder { color: var(--text-muted); }
   max-height: 90vh;
   overflow-y: auto;
   animation: slideUp 0.22s ease;
+  scrollbar-width: none;
 }
+.modal::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .modal-sm { max-width: 420px; }
 .modal-lg { max-width: 720px; }
 .modal-header {
@@ -178,7 +181,38 @@ input::placeholder { color: var(--text-muted); }
 @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
 /* Table */
-.table-wrap { overflow-x: auto; }
+.table-wrap {
+  overflow-x: hidden;
+  border-radius: inherit;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100,116,139,0.4) transparent;
+}
+@media (min-width: 1001px) {
+  .table-wrap { overflow-x: auto; }
+}
+.table-wrap::-webkit-scrollbar { height: 6px; width: 6px; }
+.table-wrap::-webkit-scrollbar-track { background: transparent; margin: 0 12px; }
+.table-wrap::-webkit-scrollbar-thumb {
+  background: rgba(100,116,139,0.35);
+  border-radius: 99px;
+}
+.table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,0.6); }
+
+/* Global thin scrollbar */
+* { scrollbar-width: thin; scrollbar-color: rgba(100,116,139,0.4) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: rgba(100,116,139,0.35);
+  border-radius: 99px;
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,0.6); }
+
+/* Hide all scrollbars on ≤1000px (scroll still works) */
+@media (max-width: 1000px) {
+  * { scrollbar-width: none !important; }
+  *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+}
 table { width: 100%; border-collapse: collapse; }
 thead th {
   background: var(--bg);
@@ -229,14 +263,20 @@ tbody tr:hover { background: #f8fafc; }
   display: flex;
   flex-direction: column;
   z-index: 100;
+  transform: translateX(-100%);
   transition: transform 0.3s;
 }
+.app-layout.sb-open .sidebar { transform: translateX(0); }
 .main-content {
-  margin-left: var(--sidebar-width);
+  margin-left: 0;
   flex: 1;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  transition: margin-left 0.3s;
+}
+@media (min-width: 769px) {
+  .app-layout.sb-open .main-content { margin-left: var(--sidebar-width); }
 }
 .topbar {
   background: white;
@@ -327,17 +367,25 @@ tbody tr:hover { background: #f8fafc; }
 .toast-info { border-left: 4px solid var(--info); }
 
 /* Responsive */
+.show-mobile { display: none; }
+
+/* Progressive table column hiding (Amallar ustuni har doim qoladi) */
+@media (max-width: 1100px) { .col-status { display: none !important; } }
+@media (max-width: 950px)  { .col-days   { display: none !important; } }
+@media (max-width: 850px)  { .col-dates  { display: none !important; } }
+@media (max-width: 768px)  { .col-region { display: none !important; } }
+
 @media (max-width: 768px) {
-  .sidebar { transform: translateX(-100%); }
-  .sidebar.open { transform: translateX(0); }
-  .main-content { margin-left: 0; }
   .form-row-2, .form-row-3 { grid-template-columns: 1fr; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .page-content { padding: 16px; }
   .hide-mobile { display: none !important; }
+  .show-mobile { display: block !important; }
+  .topbar { padding: 12px 14px; }
 }
 @media (max-width: 480px) {
   .stats-grid { grid-template-columns: 1fr; }
+  .page-content { padding: 12px; }
 }
 
 /* Login page */
@@ -379,10 +427,16 @@ tbody tr:hover { background: #f8fafc; }
 .user-dashboard {
   min-height: 100vh;
   background: linear-gradient(135deg, #0f172a 0%, #1a2f1f 100%);
-  padding: 20px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+  max-width: 480px;
+  margin: 0 auto;
+  width: 100%;
+}
+@media (max-width: 480px) {
+  .user-dashboard { padding: 12px; gap: 10px; }
 }
 .user-header {
   display: flex;

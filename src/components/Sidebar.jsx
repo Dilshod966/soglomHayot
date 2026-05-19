@@ -38,7 +38,10 @@ export default function Sidebar({ currentPage, setPage, open, onClose }) {
             <div
               key={item.page}
               className={`nav-item ${currentPage === item.page ? 'active' : ''}`}
-              onClick={() => { setPage(item.page); onClose(); }}
+              onClick={() => {
+                setPage(item.page);
+                if (typeof window !== 'undefined' && window.innerWidth <= 1000) onClose();
+              }}
             >
               <item.icon size={18} />
               {item.label}

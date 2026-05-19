@@ -8,13 +8,15 @@ import { useApp } from '../context/AppContext';
 
 export default function AdminLayout() {
   const [page, setPage] = useState('dashboard');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth > 768
+  );
   const { currentUser, logout } = useApp();
 
   const pageTitles = { dashboard: 'Bosh sahifa', users: 'Foydalanuvchilar', settings: 'Sozlamalar' };
 
   return (
-    <div className="app-layout">
+    <div className={`app-layout ${sidebarOpen ? 'sb-open' : ''}`}>
       <Sidebar currentPage={page} setPage={setPage} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="main-content">
