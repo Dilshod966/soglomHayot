@@ -1,4 +1,4 @@
-import { LayoutDashboard, Users, Settings, LogOut, Dumbbell, X } from 'lucide-react';
+import { LayoutDashboard, Users, Settings, LogOut, Dumbbell, X, Camera } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 const navItems = [
@@ -7,8 +7,11 @@ const navItems = [
   { icon: Settings, label: 'Sozlamalar', page: 'settings' },
 ];
 
-export default function Sidebar({ currentPage, setPage, open, onClose }) {
+export default function Sidebar({ currentPage, setPage, open, onClose, isHelper }) {
   const { logout, currentUser } = useApp();
+  // Yordamchi "Bosh sahifa", "Foydalanuvchilar" va "Kiosk rejimi"ni ko'radi
+  // (Sozlamalar faqat adminda).
+  const items = isHelper ? navItems.filter(i => i.page !== 'settings') : navItems;
 
   return (
     <>
@@ -17,8 +20,8 @@ export default function Sidebar({ currentPage, setPage, open, onClose }) {
         <div className="sidebar-logo">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 36, height: 36, borderRadius: 10, background: 'linear-gradient(135deg, #16a34a, #4ade80)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Dumbbell size={18} color="white" />
+              <div style={{ width: 36, height: 36, borderRadius: 10, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 12px rgba(255,255,255,0.6)' }}>
+                <img src="/logonew2.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
               </div>
               <div>
                 <h1>Sog'lom Hayot</h1>
@@ -34,7 +37,7 @@ export default function Sidebar({ currentPage, setPage, open, onClose }) {
         <div className="sidebar-section-label">Menyu</div>
 
         <nav style={{ flex: 1 }}>
-          {navItems.map(item => (
+          {items.map(item => (
             <div
               key={item.page}
               className={`nav-item ${currentPage === item.page ? 'active' : ''}`}
@@ -47,14 +50,21 @@ export default function Sidebar({ currentPage, setPage, open, onClose }) {
               {item.label}
             </div>
           ))}
+          <div
+            className="nav-item"
+            onClick={() => { window.location.hash = 'kiosk'; }}
+          >
+            <Camera size={18} />
+            Kiosk rejimi
+          </div>
         </nav>
 
         <div style={{ padding: '12px 10px', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
           <div style={{ padding: '10px 12px', marginBottom: 4 }}>
             <div style={{ fontSize: 13, color: 'white', fontWeight: 600 }}>
-              {currentUser?.name || 'Admin'}
+              {currentUser?.name || (isHelper ? 'Yordamchi' : 'Admin')}
             </div>
-            <div style={{ fontSize: 12, color: '#64748b' }}>Administrator</div>
+            <div style={{ fontSize: 12, color: '#64748b' }}>{isHelper ? 'Yordamchi' : 'Administrator'}</div>
           </div>
           <div className="nav-item" onClick={logout} style={{ color: '#f87171' }}>
             <LogOut size={18} />

@@ -33,11 +33,11 @@ export default function LoginPage() {
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
           <div style={{
             width: 64, height: 64, borderRadius: 18,
-            background: 'linear-gradient(135deg, #16a34a, #4ade80)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            margin: '0 auto 16px', boxShadow: '0 8px 24px rgba(22,163,74,0.3)'
+            margin: '0 auto 16px', boxShadow: '0 0 24px rgba(255,255,255,0.85)',
+            overflow: 'hidden',
           }}>
-            <Dumbbell size={30} color="white" />
+            <img src="/logonew2.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: '#0f172a' }}>Sog'lom Hayot</h1>
           <p style={{ color: '#64748b', fontSize: 14, marginTop: 4 }}>Sport markazi boshqaruv tizimi</p>
@@ -84,11 +84,6 @@ export default function LoginPage() {
             {loading ? 'Kirish...' : 'Kirish'}
           </button>
         </form>
-
-        <div style={{ marginTop: 24, padding: 14, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
-          <p style={{ fontSize: 12, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase' }}>Demo kirish</p>
-          <p style={{ fontSize: 13, color: '#64748b' }}>Login: <strong>admin</strong> | Parol: <strong>admin123</strong></p>
-        </div>
       </div>
     </div>
   );

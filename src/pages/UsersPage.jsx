@@ -1,16 +1,20 @@
 import { useState } from 'react';
-import { Plus, Search, Edit2, Trash2, CreditCard, Eye, MoreVertical, Filter } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, CreditCard, Eye, MoreVertical, Filter, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { deleteUser, calcUserTotal, getPaidAmount, getUserStatus, formatMoney, formatDate, calcWorkingDays, calcEndDate, getPaymentsByUser, getEffectiveSub, getSubscriptions } from '../utils/storage';
+import Avatar from '../components/Avatar';
 import UserModal from '../components/UserModal';
 import PaymentModal from '../components/PaymentModal';
+import ExtraFeeModal from '../components/ExtraFeeModal';
 import CalendarModal from '../components/CalendarModal';
+import { weekDaysFull } from '../data/regions';
 
 const STATUS_LABELS = { active: 'Faol', pending: 'Kutilmoqda', expired: 'Tugagan', inactive: 'Nofaol' };
 const STATUS_BADGE = { active: 'badge-green', pending: 'badge-blue', expired: 'badge-red', inactive: 'badge-orange' };
 
 export default function UsersPage() {
-  const { users, refresh, toast } = useApp();
+  const { users, refresh, toast, currentUser } = useApp();
+  const isHelper = currentUser?.role === 'helper';
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [genderFilter, setGenderFilter] = useState('all'); // 'all' | 'male' | 'female'
@@ -19,6 +23,7 @@ export default function UsersPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [editUser, setEditUser] = useState(null);
   const [payUser, setPayUser] = useState(null);
+  const [extraFeeUser, setExtraFeeUser] = useState(null);
   const [detailUser, setDetailUser] = useState(null);
   const [calendarUser, setCalendarUser] = useState(null);
 
@@ -29,10 +34,19 @@ export default function UsersPage() {
     return new Date().getFullYear() - parseInt(u.birthYear);
   };
 
-  let filtered = users.filter(u => {
-    const matchSearch = u.name?.toLowerCase().includes(search.toLowerCase()) ||
-      u.login?.toLowerCase().includes(search.toLowerCase()) ||
-      u.region?.toLowerCase().includes(search.toLowerCase());
+  const q = search.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
+  const helperHidden = isHelper && q.length < 3;
+  let filtered = helperHidden ? [] : users.filter(u => {
+    const matchSearch = isHelper
+      ? u.name?.toLowerCase().includes(q)
+      : (!q ||
+          u.name?.toLowerCase().includes(q) ||
+          u.login?.toLowerCase().includes(q) ||
+          u.region?.toLowerCase().includes(q) ||
+          u.mahalla?.toLowerCase().includes(q) ||
+          (qDigits && u.jshshr?.includes(qDigits)) ||
+          (qDigits && u.phone?.replace(/\D/g, '').includes(qDigits)));
     const status = getUserStatus(u);
     const matchFilter = filter === 'all' || status === filter;
     const matchGender = genderFilter === 'all' || u.gender === genderFilter;
@@ -79,7 +93,7 @@ export default function UsersPage() {
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           <div className="search-box" style={{ flex: 1, minWidth: 200 }}>
             <Search size={16} />
-            <input placeholder="Ism, login yoki viloyat bo'yicha qidirish..." value={search} onChange={e => setSearch(e.target.value)} />
+            <input placeholder="Ism, telefon, mahalla yoki JSHSHR bo'yicha qidirish..." value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[['all','Hammasi'],['active','Faol'],['pending','Kutilmoqda'],['expired','Tugagan']].map(([val, label]) => (
@@ -154,10 +168,10 @@ export default function UsersPage() {
           <table>
             <thead>
               <tr>
-                <th>#</th>
+                <th style={{ paddingLeft: 10, paddingRight: 10 }}>#</th>
                 <th>A'zo</th>
-                <th className="col-region">Viloyat / Tuman</th>
-                <th className="col-dates">Boshlanish</th>
+                <th className="col-region">Manzil</th>
+                <th className="col-dates">Boshlash</th>
                 <th className="col-dates">Tugash</th>
                 <th className="col-days">Kunlar</th>
                 <th>To'lov holati</th>
@@ -167,7 +181,7 @@ export default function UsersPage() {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>A'zolar topilmadi</td></tr>
+                <tr><td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>{helperHidden ? "Foydalanuvchini ko'rish uchun ism familiyadan kamida 3 ta belgi kiriting" : "A'zolar topilmadi"}</td></tr>
               ) : filtered.map((u, i) => {
                 const total = calcUserTotal(u);
                 const paid = getPaidAmount(u.id);
@@ -176,10 +190,9 @@ export default function UsersPage() {
                 const sub = getEffectiveSub(u);
                 const subs = getSubscriptions(u);
                 const lastSub = subs.length > 0 ? subs[subs.length - 1] : sub;
-                const endDate = calcEndDate(lastSub?.startDate, lastSub?.months, lastSub?.weekDays);
+                const endDate = calcEndDate(lastSub?.startDate, lastSub?.months, lastSub?.weekDays, lastSub?.extraSessions);
                 const totalDays = subs.reduce((sum, s) => sum + (parseInt(s.months || '0') * 12), 0);
                 const totalMonths = subs.reduce((sum, s) => sum + parseInt(s.months || '0'), 0);
-                const initials = `${u.firstName?.[0]||''}${u.lastName?.[0]||''}`.toUpperCase();
                 const colors = ['stat-icon-green','stat-icon-blue','stat-icon-orange','stat-icon-red'];
                 const bgs = ['#dcfce7','#eff6ff','#fff7ed','#fef2f2'];
                 const fgs = ['#16a34a','#3b82f6','#f97316','#ef4444'];
@@ -187,10 +200,10 @@ export default function UsersPage() {
 
                 return (
                   <tr key={u.id}>
-                    <td style={{ color: 'var(--text-muted)', fontSize: 13 }}>{i+1}</td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: 13, paddingLeft: 10, paddingRight: 10 }}>{i+1}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div className="avatar" style={{ background: bgs[ci], color: fgs[ci] }}>{initials}</div>
+                        <Avatar user={u} bg={bgs[ci]} color={fgs[ci]} />
                         <div>
                           <div style={{ fontWeight: 600, fontSize: 14 }}>{u.name}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{u.login}</div>
@@ -245,18 +258,17 @@ export default function UsersPage() {
       {/* Mobile Cards */}
       <div className="show-mobile">
         {filtered.length === 0 && (
-          <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>A'zolar topilmadi</div>
+          <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>{helperHidden ? "Foydalanuvchini ko'rish uchun ism familiyadan kamida 3 ta belgi kiriting" : "A'zolar topilmadi"}</div>
         )}
         {filtered.map((u, i) => {
           const total = calcUserTotal(u);
           const paid = getPaidAmount(u.id);
           const paidPct = total > 0 ? Math.round((paid/total)*100) : 0;
           const status = getUserStatus(u);
-          const initials = `${u.firstName?.[0]||''}${u.lastName?.[0]||''}`.toUpperCase();
           return (
             <div key={u.id} className="user-card-mobile">
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                <div className="avatar" style={{ background: 'var(--primary-light)', color: 'var(--primary)', width: 44, height: 44, fontSize: 16 }}>{initials}</div>
+                <Avatar user={u} size={44} fontSize={16} bg="var(--primary-light)" color="var(--primary)" />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 700 }}>{u.name}</div>
                   <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>@{u.login}</div>
@@ -272,7 +284,8 @@ export default function UsersPage() {
                   <div className="progress-fill" style={{ width: `${paidPct}%`, background: paidPct===100?'var(--primary)':'var(--warning)' }} />
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-sm btn-secondary" style={{ flex: 1 }} onClick={() => setCalendarUser(u)}><Eye size={14} /> Ko'rish</button>
                 <button className="btn btn-sm btn-ghost" style={{ flex: 1 }} onClick={() => setEditUser(u)}><Edit2 size={14} /> Tahrirlash</button>
                 <button className="btn btn-sm btn-primary" style={{ flex: 1 }} onClick={() => setPayUser(u)}><CreditCard size={14} /> To'lov</button>
                 <button className="btn btn-icon btn-sm" style={{ background: 'var(--danger-light)', color: 'var(--danger)', border: 'none' }} onClick={() => handleDelete(u)}><Trash2 size={14} /></button>
@@ -287,7 +300,8 @@ export default function UsersPage() {
 
       {showAdd && <UserModal onClose={() => setShowAdd(false)} />}
       {editUser && <UserModal user={editUser} onClose={() => setEditUser(null)} />}
-      {payUser && <PaymentModal user={payUser} onClose={() => setPayUser(null)} />}
+      {payUser && <PaymentModal user={payUser} onClose={() => setPayUser(null)} onAddExtraFee={(u) => setExtraFeeUser(u)} />}
+      {extraFeeUser && <ExtraFeeModal user={extraFeeUser} onClose={() => setExtraFeeUser(null)} />}
       {calendarUser && <CalendarModal user={calendarUser} onClose={() => setCalendarUser(null)} />}
     </div>
   );
@@ -299,8 +313,7 @@ function UserDetailModal({ user, onClose, onEdit, onPay }) {
   const paidPct = total > 0 ? Math.round((paid/total)*100) : 0;
   const payments = getPaymentsByUser(user.id);
   const sub = getEffectiveSub(user);
-  const endDate = calcEndDate(sub?.startDate, sub?.months, sub?.weekDays);
-  const { weekDaysFull } = require('../data/regions');
+  const endDate = calcEndDate(sub?.startDate, sub?.months, sub?.weekDays, sub?.extraSessions);
   const days = sub?.weekDays?.map(d => weekDaysFull[d]).join(', ') || '-';
 
   return (
@@ -308,7 +321,7 @@ function UserDetailModal({ user, onClose, onEdit, onPay }) {
       <div className="modal">
         <div className="modal-header">
           <h2>{user.name}</h2>
-          <button className="btn btn-icon btn-ghost" onClick={onClose}><Eye size={20} /></button>
+          <button className="btn btn-icon btn-ghost" onClick={onClose}><X size={20} /></button>
         </div>
         <div className="modal-body">
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>

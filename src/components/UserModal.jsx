@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
-import { X, User, Calendar, MapPin, Clock, DollarSign, RefreshCw, Plus, Lock, Trash2 } from 'lucide-react';
+import { X, User, Calendar, MapPin, Clock, DollarSign, RefreshCw, Plus, Lock, Trash2, Camera, Check } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
+import FaceCapture from './FaceCapture';
+import PhotoPicker from './PhotoPicker';
 import { regions, weekDays, weekDaysFull, mahallalar } from '../data/regions';
-import { addUser, updateUser, calcEndDate, calcWorkingDays, calcUserTotal, getSettings, getUserStatus, getSubscriptions, getEffectiveSub } from '../utils/storage';
+import { addUser, updateUser, calcEndDate, calcWorkingDays, calcUserTotal, getSettings, getUserStatus, getSubscriptions, getEffectiveSub, isLoginTaken } from '../utils/storage';
 import { getTodayStr, parseDate } from '../utils/time';
 import { useApp } from '../context/AppContext';
 
@@ -38,9 +40,14 @@ function generateLogin(firstName, lastName) {
   const f = toAscii(firstName || '');
   const l = toAscii(lastName || '');
   const base = (f + (l ? l[0] : '')).slice(0, 8);
-  const suffix = Math.floor(Math.random() * 90 + 10);
-  const login = (base || 'user') + suffix;
-  return login.length >= 8 ? login : login.padEnd(8, suffix.toString());
+  // Band bo'lmagan login chiqaramiz (takrorlanmaslik uchun bir necha urinish)
+  for (let i = 0; i < 50; i++) {
+    const suffix = Math.floor(Math.random() * 9000 + 100);
+    let login = (base || 'user') + suffix;
+    if (login.length < 8) login = login.padEnd(8, suffix.toString());
+    if (!isLoginTaken(login)) return login;
+  }
+  return (base || 'user') + Date.now().toString().slice(-5);
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -80,11 +87,16 @@ export default function UserModal({ user, onClose }) {
     firstName: '', lastName: '',
     gender: '',
     birthYear: '', birthMonth: '', birthDay: '',
-    region: '', district: '', mahalla: '', mahallaCustum: '', phone: '',
+    region: 'Xorazm viloyati', district: 'Yangiariq', mahalla: '', mahallaCustum: '', phone: '',
+    passport: '', jshshr: '',
     login: '', password: initPassword,
+    faceDescriptor: null,
+    photo: null,
     ...( isEdit ? user : {} ),
     ...initSchedule,
   });
+
+  const [showCamera, setShowCamera] = useState(false);
 
   const [districts, setDistricts] = useState([]);
   const districtMahallalar = mahallalar[form.district] || [];
@@ -175,6 +187,11 @@ export default function UserModal({ user, onClose }) {
     e.preventDefault();
     if (!form.firstName || !form.lastName) return toast('Ism va familiya kiriting!', 'error');
     if (!form.login || !form.password) return toast('Login va parol kiriting!', 'error');
+    if (isLoginTaken(form.login, isEdit ? user.id : null)) {
+      return toast('Bu login band! Boshqa login tanlang.', 'error');
+    }
+    if (form.passport && form.passport.length !== 9) return toast('Pasport seriyasi 9 ta belgidan iborat bo\'lishi kerak!', 'error');
+    if (form.jshshr && form.jshshr.length !== 14) return toast('JSHSHR 14 ta raqamdan iborat bo\'lishi kerak!', 'error');
     if (!isLocked && form.weekDays.length < 3) return toast('Kamida 3 kun tanlang!', 'error');
 
     const resolvedMahalla = mahallaIsCustom ? form.mahallaCustum : form.mahalla;
@@ -192,8 +209,12 @@ export default function UserModal({ user, onClose }) {
       district: form.district,
       mahalla: resolvedMahalla,
       phone: form.phone,
+      passport: form.passport || null,
+      jshshr: form.jshshr || null,
       login: form.login,
       password: form.password,
+      faceDescriptor: form.faceDescriptor ?? null,
+      photo: form.photo ?? null,
       role: 'user',
     };
 
@@ -289,6 +310,10 @@ export default function UserModal({ user, onClose }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
                 <User size={15} color="var(--primary)" />
                 <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Shaxsiy ma'lumotlar</span>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Profil rasmi</label>
+                <PhotoPicker value={form.photo} onChange={(v) => set('photo', v)} />
               </div>
               <div className="form-row form-row-2">
                 <div className="form-group">
@@ -395,6 +420,29 @@ export default function UserModal({ user, onClose }) {
                   />
                 </div>
               </div>
+
+              {/* Passport & JSHSHR (ixtiyoriy) */}
+              <div className="form-row form-row-2">
+                  <div className="form-group">
+                    <label className="form-label">Pasport seriyasi</label>
+                    <input
+                      placeholder="AA1234567"
+                      value={form.passport}
+                      maxLength={9}
+                      onChange={e => set('passport', e.target.value.toUpperCase().replace(/\s/g, '').slice(0, 9))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">JSHSHR</label>
+                    <input
+                      placeholder="12345678901234"
+                      inputMode="numeric"
+                      value={form.jshshr}
+                      maxLength={14}
+                      onChange={e => set('jshshr', e.target.value.replace(/\D/g, '').slice(0, 14))}
+                    />
+                  </div>
+                </div>
             </div>
 
             {/* Section: Schedule */}
@@ -664,6 +712,42 @@ export default function UserModal({ user, onClose }) {
                 </div>
               </div>
             )}
+
+            {/* Section: Face */}
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+                <Camera size={15} color="var(--primary)" />
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Yuz orqali tanish</span>
+              </div>
+
+              {showCamera ? (
+                <FaceCapture
+                  onCapture={(descriptor) => { set('faceDescriptor', descriptor); setShowCamera(false); toast('Yuz muvaffaqiyatli olindi!', 'success'); }}
+                  onCancel={() => setShowCamera(false)}
+                />
+              ) : form.faceDescriptor ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '12px 16px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--primary-dark)', fontWeight: 600, fontSize: 14 }}>
+                    <Check size={18} color="var(--primary)" /> Yuz ro'yxatga olingan
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowCamera(true)}>
+                      <RefreshCw size={14} /> Qayta olish
+                    </button>
+                    <button type="button" className="btn btn-icon btn-sm" style={{ background: 'var(--danger-light)', color: 'var(--danger)', border: 'none' }} onClick={() => set('faceDescriptor', null)} title="O'chirish">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Kioskda yuz orqali kirish uchun foydalanuvchi yuzini ro'yxatga oling.</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowCamera(true)}>
+                    <Camera size={15} /> Yuzni ro'yxatga olish
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Section: Login */}
             <div>

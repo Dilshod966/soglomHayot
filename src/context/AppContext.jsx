@@ -1,6 +1,10 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getAuth, setAuth, clearAuth, initStorage, getUsers, getSettings } from '../utils/storage';
+import {
+  getAuth, setAuth, clearAuth, initStorage, getUsers, getSettings, onCacheChange,
+} from '../utils/storage';
+import { supabase } from '../lib/supabase';
 import { initTime } from '../utils/time';
+import { onAppResume } from '../utils/native';
 
 const AppContext = createContext(null);
 
@@ -11,18 +15,59 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    initStorage();
-    const auth = getAuth();
-    if (auth) setCurrentUser(auth);
-    refresh();
-    initTime().finally(() => setLoading(false));
-  }, []);
-
   const refresh = useCallback(() => {
-    setUsers(getUsers().filter(u => u.role !== 'admin'));
+    setUsers(getUsers().filter(u => u.role !== 'admin' && u.role !== 'helper'));
     setSettingsState(getSettings());
   }, []);
+
+  useEffect(() => {
+    onCacheChange(refresh);
+
+    (async () => {
+      try {
+        await Promise.all([initStorage(), initTime()]);
+      } catch (e) {
+        console.error('[AppContext init]', e);
+      } finally {
+        const auth = getAuth();
+        if (auth) setCurrentUser(auth);
+        refresh();
+        setLoading(false);
+      }
+    })();
+
+    // Realtime: tinglashga oson bo'lsin uchun barcha jadvallar
+    const channel = supabase
+      .channel('public-db')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'users' },      () => initStorage())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' },   () => initStorage())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'extra_fees' }, () => initStorage())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => initStorage())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' },   () => initStorage())
+      .subscribe();
+
+    // Zaxira yangilash mexanizmlari (APK'da realtime ishlamasligi mumkin):
+    const reload = () => { initStorage().catch(() => {}); };
+
+    // 1) Ekran ko'rinadigan/fokusga qaytganda
+    const onVisible = () => { if (document.visibilityState === 'visible') reload(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', reload);
+
+    // 2) Mobil ilova fondan qaytganda (Capacitor)
+    const removeResume = onAppResume(reload);
+
+    // 3) Davriy so'rov (har 30 soniya) — eng ishonchli zaxira
+    const poll = setInterval(reload, 30000);
+
+    return () => {
+      supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', reload);
+      removeResume();
+      clearInterval(poll);
+    };
+  }, [refresh]);
 
   const login = useCallback((user) => {
     setAuth(user);
@@ -33,6 +78,15 @@ export function AppProvider({ children }) {
     clearAuth();
     setCurrentUser(null);
   }, []);
+
+  // Sessiya muddati (1 soat) tugaganda avtomatik chiqarish — ilova ochiq
+  // turganda ham. getAuth() muddati tugagan bo'lsa null qaytaradi.
+  useEffect(() => {
+    if (!currentUser) return;
+    const check = () => { if (!getAuth()) { setCurrentUser(null); } };
+    const id = setInterval(check, 60 * 1000);
+    return () => clearInterval(id);
+  }, [currentUser]);
 
   const toast = useCallback((message, type = 'success') => {
     const id = Date.now();

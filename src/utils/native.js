@@ -38,6 +38,20 @@ export async function initNative() {
   } catch {}
 }
 
+// Ilova fonga o'tib qaytganda (resume) callback chaqiriladi. Browserda no-op.
+// Tozalash funksiyasini qaytaradi.
+export function onAppResume(cb) {
+  let remove = () => {};
+  (async () => {
+    try {
+      const { App } = await import('@capacitor/app');
+      const handle = await App.addListener('resume', cb);
+      remove = () => handle.remove();
+    } catch {}
+  })();
+  return () => remove();
+}
+
 // Schedule a local notification at the given Date for the workout reminder.
 export async function scheduleWorkoutNotification(at, body) {
   try {

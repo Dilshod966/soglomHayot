@@ -11,37 +11,34 @@ const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000; // UTC+5
 
 let _serverUtcOffsetMs = 0; // correction: serverUtc - deviceUtc
 
-const TIME_APIS = [
-  async () => {
-    const r = await fetch('https://worldtimeapi.org/api/timezone/Asia/Tashkent', {
-      signal: AbortSignal.timeout(4000),
-    });
-    const d = await r.json();
-    return d.unixtime * 1000; // UTC ms
-  },
-  async () => {
-    const r = await fetch('https://timeapi.io/api/time/current/zone?timeZone=Asia%2FTashkent', {
-      signal: AbortSignal.timeout(4000),
-    });
-    const d = await r.json();
-    // dateTime field is local Tashkent time — subtract +5h to get UTC ms
-    return new Date(d.dateTime).getTime() - TASHKENT_OFFSET_MS;
-  },
-];
+// Server vaqtini Supabase javobining `Date` HTTP sarlavhasidan olamiz.
+// Uchinchi tomon vaqt API'lariga (worldtimeapi.org va h.k.) murojaat qilmaymiz —
+// ular bloklangan/ishlamasa konsolda tarmoq xatosi chiqardi. Supabase'ga baribir
+// ulanamiz, shuning uchun qo'shimcha so'rovsiz va xatosiz ishlaydi.
+async function fetchSupabaseTime() {
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error('no supabase env');
+  // 200 qaytishi uchun apikey + Authorization sarlavhalari kerak (aks holda 401).
+  const r = await fetch(`${url}/rest/v1/settings?select=id&limit=1`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(4000),
+  });
+  const dateHeader = r.headers.get('date'); // CORS-safelisted — har doim o'qiladi
+  if (!dateHeader) throw new Error('no date header');
+  return new Date(dateHeader).getTime(); // server UTC ms
+}
 
 export async function initTime() {
-  for (const api of TIME_APIS) {
-    const before = Date.now();
-    try {
-      const serverUtcMs = await api();
-      const after = Date.now();
-      _serverUtcOffsetMs = serverUtcMs - (before + after) / 2;
-      return;
-    } catch {
-      // try next
-    }
+  const before = Date.now();
+  try {
+    const serverUtcMs = await fetchSupabaseTime();
+    const after = Date.now();
+    _serverUtcOffsetMs = serverUtcMs - (before + after) / 2;
+  } catch {
+    // Server vaqti olinmadi — qurilma soatidan foydalanamiz (xato chiqarmaymiz).
+    _serverUtcOffsetMs = 0;
   }
-  console.warn('[time] Server time unavailable — using device clock as fallback.');
 }
 
 /**
@@ -57,6 +54,17 @@ export function getNow() {
 /** Current date as YYYY-MM-DD in Tashkent timezone. */
 export function getTodayStr() {
   const d = getNow();
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** Convert a UTC timestamp (ms or ISO string) to YYYY-MM-DD in Tashkent timezone. */
+export function tzDateStr(input) {
+  const t = typeof input === 'number' ? input : new Date(input).getTime();
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t + TASHKENT_OFFSET_MS);
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');

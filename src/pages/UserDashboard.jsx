@@ -4,8 +4,10 @@ import { useApp } from '../context/AppContext';
 import {
   calcUserTotal, getPaidAmount, formatMoney, formatDate,
   getSettings, getUserStatus, getSubscriptions, getEffectiveSub, calcEndDate, getPaymentsByUser,
+  getAttendanceDates, getExtraFeesByUser, updateUser,
 } from '../utils/storage';
 import { getTodayStr, parseDate, getNow } from '../utils/time';
+import Avatar from '../components/Avatar';
 import { weekDaysFull } from '../data/regions';
 import { cancelAllNotifications, scheduleWorkoutNotification } from '../utils/native';
 
@@ -28,7 +30,7 @@ function buildSessionMap(user) {
   const today = getTodayStr();
   subs.forEach((sub, idx) => {
     if (!sub.startDate || !sub.months || !sub.weekDays?.length) return;
-    const total = parseInt(sub.months) * 12;
+    const total = Math.max(1, parseInt(sub.months) * 12 - (sub.extraSessions || 0));
     let count = 0;
     const cur = parseDate(sub.startDate);
     while (count < total) {
@@ -67,16 +69,66 @@ function playAlarm() {
   } catch (e) { /* ignore */ }
 }
 
+// Galereyadan rasm tanlab, markazidan kvadrat olib 256×256 JPEG data URL qaytaradi
+const PHOTO_SIZE = 256;
+function resizePhotoToSquare(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const min = Math.min(img.width, img.height);
+      const sx = (img.width - min) / 2;
+      const sy = (img.height - min) / 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = PHOTO_SIZE;
+      canvas.height = PHOTO_SIZE;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, sx, sy, min, min, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+      resolve(canvas.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
 export default function UserDashboard() {
-  const { currentUser, logout } = useApp();
+  const { currentUser, logout, toast, refresh, login } = useApp();
   const user = currentUser;
   const settings = getSettings();
+
+  const photoInputRef = useRef(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  const handlePhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const reader = new FileReader();
+        reader.onload = () => res(reader.result);
+        reader.onerror = rej;
+        reader.readAsDataURL(file);
+      });
+      const resized = await resizePhotoToSquare(dataUrl);
+      await updateUser(user.id, { photo: resized });
+      login({ ...user, photo: resized });
+      refresh();
+      toast?.('Profil rasmi yangilandi', 'success');
+    } catch (err) {
+      console.error('[UserDashboard photo]', err);
+      toast?.("Rasmni yangilab bo'lmadi", 'error');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   // ─── derived data ──────────────────────────────────────────────
   const subs = getSubscriptions(user);
   const activeSub = getEffectiveSub(user);
   const status = getUserStatus(user);
   const payments = getPaymentsByUser(user.id);
+  const extraFees = getExtraFeesByUser(user.id);
 
   const total = calcUserTotal(user);
   const paid = getPaidAmount(user.id);
@@ -85,6 +137,8 @@ export default function UserDashboard() {
 
   const totalDaysAll = subs.reduce((s, sub) => s + parseInt(sub.months || '0') * 12, 0);
   const sessionMap = useMemo(() => buildSessionMap(user), [user]);
+  // Har render'da qayta o'qiladi — realtime davomat yangilanishi darrov ko'rinadi
+  const attendedDates = getAttendanceDates(user.id); // real kelgan kunlar
   const attendedAll = Object.values(sessionMap).filter(s => s.status === 'attended').length;
   const remainingAll = totalDaysAll - attendedAll;
 
@@ -115,7 +169,7 @@ export default function UserDashboard() {
   if (remaining > 0) notifications.push({ type: 'warning', msg: `To'lov qoldig'i: ${formatMoney(remaining)}` });
   if (status === 'expired') notifications.push({ type: 'danger', msg: 'Muddatingiz tugagan. Admin bilan bog\'laning!' });
   if (activeSub) {
-    const end = calcEndDate(activeSub.startDate, activeSub.months, activeSub.weekDays);
+    const end = calcEndDate(activeSub.startDate, activeSub.months, activeSub.weekDays, activeSub.extraSessions);
     const daysLeft = Math.ceil((parseDate(end).getTime() - parseDate(todayStr).getTime()) / 86400000);
     if (daysLeft >= 0 && daysLeft <= 7) notifications.push({ type: 'alert', msg: `Obuna ${daysLeft} kun ichida tugaydi!` });
   }
@@ -182,19 +236,29 @@ export default function UserDashboard() {
     } catch {}
   };
 
-  const initials = `${user.firstName?.[0]||''}${user.lastName?.[0]||''}`.toUpperCase();
-
   return (
     <div className="user-dashboard">
+     <div className="user-dashboard-inner">
       {/* ───── Header ───── */}
       <div className="user-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{
-            width: 44, height: 44, borderRadius: '50%',
-            background: 'linear-gradient(135deg, #16a34a, #4ade80)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 800, fontSize: 16, color: 'white',
-          }}>{initials}</div>
+          <div
+            onClick={() => !photoBusy && photoInputRef.current?.click()}
+            title="Profil rasmini o'zgartirish"
+            style={{ position: 'relative', cursor: photoBusy ? 'wait' : 'pointer', borderRadius: '50%', overflow: 'hidden', lineHeight: 0 }}
+          >
+            <Avatar user={user} size={44} fontSize={16} bg="linear-gradient(135deg, #16a34a, #4ade80)" color="white" />
+            {photoBusy && (
+              <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'white' }}>...</div>
+            )}
+          </div>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoChange}
+            style={{ display: 'none' }}
+          />
           <div>
             <div style={{ color: 'white', fontWeight: 700, fontSize: 16 }}>{user.name}</div>
             <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13 }}>
@@ -255,8 +319,8 @@ export default function UserDashboard() {
       {/* ───── Today's training banner ───── */}
       {hasTrainingToday ? (
         <div style={{ background: 'linear-gradient(135deg, rgba(22,163,74,0.3), rgba(74,222,128,0.15))', border: '1px solid rgba(74,222,128,0.3)', borderRadius: 16, padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ width: 48, height: 48, borderRadius: 14, background: 'rgba(74,222,128,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Dumbbell size={22} color="#4ade80" />
+          <div style={{ width: 48, height: 48, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxShadow: '0 0 16px rgba(255,255,255,0.7)' }}>
+            <img src="/logonew2.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ color: '#4ade80', fontSize: 13, fontWeight: 700 }}>Bugun mashg'ulot bor! 💪</div>
@@ -315,20 +379,23 @@ export default function UserDashboard() {
             const day = parseInt(dateStr.split('-')[2]);
             const session = sessionMap[dateStr];
             const isToday = dateStr === todayStr;
+            const came = attendedDates.has(dateStr); // real kelgan kun
             const c = session ? SUB_COLORS[session.subIndex % SUB_COLORS.length] : null;
             let bg = 'transparent', color = 'rgba(255,255,255,0.55)';
-            if (session?.status === 'attended') { bg = c.attended; color = 'white'; }
+            let border = isToday ? '2px solid #4ade80' : '2px solid transparent';
+            if (came) { bg = 'greenyellow'; color = '#14532d'; border = isToday ? '2px solid #4ade80' : '2px solid #16a34a'; }
+            else if (session?.status === 'attended') { bg = c.attended; color = 'white'; }
             else if (session?.status === 'upcoming') { bg = c.bg; color = 'white'; }
             return (
               <div key={dateStr} style={{
                 textAlign: 'center', padding: '6px 2px', borderRadius: 7,
                 background: bg, color,
-                border: isToday ? '2px solid #4ade80' : '2px solid transparent',
-                fontSize: 12, fontWeight: session ? 700 : 400,
+                border,
+                fontSize: 12, fontWeight: (session || came) ? 700 : 400,
               }}>
                 {day}
-                {session && (
-                  <div style={{ width: 4, height: 4, borderRadius: '50%', background: c.dot, margin: '2px auto 0' }} />
+                {(session || came) && (
+                  <div style={{ width: 4, height: 4, borderRadius: '50%', background: came ? '#16a34a' : c.dot, margin: '2px auto 0' }} />
                 )}
               </div>
             );
@@ -346,6 +413,9 @@ export default function UserDashboard() {
               </div>
             );
           })}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <div style={{ width: 12, height: 12, borderRadius: 4, background: 'greenyellow', border: '2px solid #16a34a' }} />Keldi
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div style={{ width: 12, height: 12, borderRadius: 4, border: '2px solid #4ade80' }} />Bugun
           </div>
@@ -394,6 +464,24 @@ export default function UserDashboard() {
         )}
       </div>
 
+      {/* ───── Qo'shimcha to'lovlar ───── */}
+      {extraFees.length > 0 && (
+        <div className="user-card">
+          <h3><DollarSign size={13} style={{ display: 'inline', marginRight: 4, color: '#fbbf24' }} />Qo'shimcha to'lovlar ({extraFees.length})</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+            {extraFees.map(f => (
+              <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, padding: '10px 12px', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)', borderRadius: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ color: '#fbbf24', fontWeight: 800, fontSize: 15 }}>+{formatMoney(f.amount)}</div>
+                  <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 2, wordBreak: 'break-word' }}>{f.note}</div>
+                </div>
+                <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11, whiteSpace: 'nowrap' }}>{formatDate(f.date)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ───── Active subscription schedule ───── */}
       {activeSub && (
         <div className="user-card">
@@ -424,7 +512,7 @@ export default function UserDashboard() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11 }}>Tugash sanasi</div>
-              <div style={{ color: 'white', fontSize: 13, fontWeight: 700 }}>{formatDate(calcEndDate(activeSub.startDate, activeSub.months, activeSub.weekDays))}</div>
+              <div style={{ color: 'white', fontSize: 13, fontWeight: 700 }}>{formatDate(calcEndDate(activeSub.startDate, activeSub.months, activeSub.weekDays, activeSub.extraSessions))}</div>
             </div>
           </div>
         </div>
@@ -436,6 +524,7 @@ export default function UserDashboard() {
         <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14, fontWeight: 600 }}>{settings.centerName || "Sog'lom Hayot"}</div>
         {settings.phone && <div style={{ color: 'rgba(255,255,255,0.3)', fontSize: 12 }}>{settings.phone}</div>}
       </div>
+     </div>
     </div>
   );
 }

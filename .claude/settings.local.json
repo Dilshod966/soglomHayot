@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell($env:JAVA_HOME = \"C:\\\\Program Files\\\\Android\\\\Android Studio\\\\jbr\"; Set-Location \"C:\\\\Users\\\\Dilshodbek\\\\Desktop\\\\soglomHayot\\\\android\"; .\\\\gradlew.bat --stacktrace help 2>&1 | Select-String -Pattern \"loopback|Caused by|at java.base|at org.gradle.launcher|Exception\" | Select-Object -First 25)"
+    ]
+  }
+}

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { X, CreditCard, AlertCircle } from 'lucide-react';
+import { X, CreditCard, AlertCircle, Plus } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { addPayment, calcUserTotal, getPaidAmount, formatMoney, getSettings } from '../utils/storage';
 import { useApp } from '../context/AppContext';
 
-export default function PaymentModal({ user, onClose }) {
+export default function PaymentModal({ user, onClose, onAddExtraFee }) {
   const { refresh, toast } = useApp();
   const settings = getSettings();
   const totalPrice = calcUserTotal(user);
@@ -81,9 +81,23 @@ export default function PaymentModal({ user, onClose }) {
           </div>
 
           {remaining === 0 ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--primary-light)', borderRadius: 10, padding: '14px 16px', color: 'var(--primary-dark)', fontWeight: 600 }}>
-              ✅ To'lov to'liq amalga oshirilgan!
-            </div>
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--primary-light)', borderRadius: 10, padding: '14px 16px', color: 'var(--primary-dark)', fontWeight: 600, marginBottom: 16 }}>
+                ✅ To'lov to'liq amalga oshirilgan!
+              </div>
+              <div className="modal-footer" style={{ padding: '0', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => { onClose(); onAddExtraFee?.(user); }}
+                  title="Qo'shimcha to'lov qo'shish"
+                  style={{ marginRight: 'auto', background: 'var(--warning-light)', color: 'var(--warning)', border: '1.5px solid var(--warning)' }}
+                >
+                  <Plus size={16} /> Qo'shimcha to'lov
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={onClose}>Yopish</button>
+              </div>
+            </>
           ) : (
             <form onSubmit={handlePay}>
               <div className="form-group">
@@ -118,16 +132,28 @@ export default function PaymentModal({ user, onClose }) {
                 </div>
               )}
 
-              <div className="modal-footer" style={{ padding: '0', border: 'none' }}>
-                <button type="button" className="btn btn-secondary" onClick={onClose}>Bekor</button>
-                <button type="submit" className="btn btn-primary" disabled={!amount || parseFloat(amount) > remaining}>
-                  To'lash
+              <div className="modal-footer" style={{ padding: '0', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => { onClose(); onAddExtraFee?.(user); }}
+                  title="Qo'shimcha to'lov qo'shish"
+                  style={{ marginRight: 'auto', background: 'var(--warning-light)', color: 'var(--warning)', border: '1.5px solid var(--warning)' }}
+                >
+                  <Plus size={16} /> Qo'shimcha to'lov
                 </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn btn-secondary" onClick={onClose}>Bekor</button>
+                  <button type="submit" className="btn btn-primary" disabled={!amount || parseFloat(amount) > remaining}>
+                    To'lash
+                  </button>
+                </div>
               </div>
             </form>
           )}
         </div>
       </div>
+
     </div>
   );
 }

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" rx="220" ry="220" fill="#ffffff"/>
+  <g transform="translate(40,90) scale(0.78)" transform-origin="512 512">
+    <!-- Ring (open near top-right for the badge) -->
+    <path d="M720 330 A300 300 0 1 1 610 220" fill="none" stroke="#14c66a" stroke-width="44" stroke-linecap="round"/>
+    <!-- Scan-frame brackets around the face -->
+    <g fill="none" stroke="#14c66a" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M300 360 V315 Q300 300 315 300 H360"/>
+      <path d="M560 300 H605 Q620 300 620 315 V360"/>
+      <path d="M300 560 V605 Q300 620 315 620 H360"/>
+      <path d="M620 560 V605 Q620 620 605 620 H560"/>
+    </g>
+    <!-- Person silhouette -->
+    <g transform="translate(280,290) scale(15)">
+      <path fill="#14c66a" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+    </g>
+    <!-- Check badge (top-right) -->
+    <circle cx="690" cy="255" r="100" fill="#14c66a"/>
+    <path d="M645 258 l28 30 l54 -64" fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

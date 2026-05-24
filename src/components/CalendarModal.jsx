@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { getSubscriptions, calcEndDate } from '../utils/storage';
+import { getSubscriptions, calcEndDate, getAttendanceDates, getExpiredAttendanceDates } from '../utils/storage';
 import { getTodayStr, parseDate } from '../utils/time';
 import { weekDaysFull } from '../data/regions';
 
@@ -15,7 +15,7 @@ function getAllSessionDays(user) {
 
   subs.forEach((sub, idx) => {
     if (!sub.startDate || !sub.months || !sub.weekDays?.length) return;
-    const total = parseInt(sub.months) * 12;
+    const total = Math.max(1, parseInt(sub.months) * 12 - (sub.extraSessions || 0));
     let count = 0;
     const cur = parseDate(sub.startDate);
 
@@ -47,6 +47,8 @@ export default function CalendarModal({ user, onClose }) {
 
   const sessionDays = getAllSessionDays(user);
   const subs = getSubscriptions(user);
+  const attendedDates = getAttendanceDates(user.id); // real kelgan kunlar (faol obuna)
+  const expiredDates = getExpiredAttendanceDates(user.id); // obunasi tugagan holda yuz ko'rsatgan kunlar
 
   const attendedTotal = Object.values(sessionDays).filter(s => s.status === 'attended').length;
   const upcomingTotal = Object.values(sessionDays).filter(s => s.status === 'upcoming').length;
@@ -79,6 +81,10 @@ export default function CalendarModal({ user, onClose }) {
         <div className="modal-body">
           {/* Stats row */}
           <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
+            <div style={{ background: 'greenyellow', borderRadius: 10, padding: '8px 16px', fontSize: 13, flex: 1, minWidth: 120, textAlign: 'center', border: '1px solid #16a34a' }}>
+              <div style={{ fontWeight: 800, fontSize: 20, color: '#14532d' }}>{attendedDates.size}</div>
+              <div style={{ color: '#14532d' }}>Kelgan kun</div>
+            </div>
             <div style={{ background: '#dcfce7', borderRadius: 10, padding: '8px 16px', fontSize: 13, flex: 1, minWidth: 120, textAlign: 'center' }}>
               <div style={{ fontWeight: 800, fontSize: 20, color: '#15803d' }}>{attendedTotal}</div>
               <div style={{ color: '#166534' }}>O'tgan sessiya</div>
@@ -114,11 +120,16 @@ export default function CalendarModal({ user, onClose }) {
               const day = parseInt(dateStr.split('-')[2]);
               const session = sessionDays[dateStr];
               const isToday = dateStr === today;
+              const came = attendedDates.has(dateStr); // real kelgan kun
+              const expiredAttempt = expiredDates.has(dateStr); // obunasi tugagan holda kelgan
               const si = session ? SUB_COLORS[session.subIndex % SUB_COLORS.length] : null;
 
               let bg = 'transparent';
               let color = 'var(--text-primary)';
-              if (session?.status === 'attended') { bg = si.attended; color = '#166534'; }
+              let border = isToday ? '2px solid var(--primary)' : '2px solid transparent';
+              if (came) { bg = 'greenyellow'; color = '#14532d'; border = isToday ? '2px solid var(--primary)' : '2px solid #16a34a'; }
+              else if (expiredAttempt) { bg = '#fee2e2'; color = '#7f1d1d'; border = isToday ? '2px solid var(--primary)' : '2px solid #ef4444'; }
+              else if (session?.status === 'attended') { bg = si.attended; color = '#166534'; }
               else if (session?.status === 'upcoming') { bg = si.bg; color = '#1d4ed8'; }
 
               return (
@@ -128,16 +139,16 @@ export default function CalendarModal({ user, onClose }) {
                   borderRadius: 8,
                   background: bg,
                   color,
-                  border: isToday ? '2px solid var(--primary)' : '2px solid transparent',
+                  border,
                   fontSize: 13,
-                  fontWeight: session ? 700 : 400,
+                  fontWeight: (session || came) ? 700 : 400,
                   position: 'relative',
                 }}>
                   {day}
-                  {session && (
+                  {(session || came || expiredAttempt) && (
                     <div style={{
                       width: 5, height: 5, borderRadius: '50%',
-                      background: session.status === 'attended' ? '#16a34a' : si.dot,
+                      background: came ? '#16a34a' : expiredAttempt ? '#ef4444' : session.status === 'attended' ? '#16a34a' : si.dot,
                       margin: '2px auto 0',
                     }} />
                   )}
@@ -148,6 +159,14 @@ export default function CalendarModal({ user, onClose }) {
 
           {/* Legend */}
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 20, fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <div style={{ width: 14, height: 14, borderRadius: 4, background: 'greenyellow', border: '2px solid #16a34a' }} />
+              Keldi (Face ID)
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <div style={{ width: 14, height: 14, borderRadius: 4, background: '#fee2e2', border: '2px solid #ef4444' }} />
+              Obuna tugagan (urinish)
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
               <div style={{ width: 14, height: 14, borderRadius: 4, background: '#dcfce7', border: '1px solid #86efac' }} />
               O'tgan sessiya
@@ -169,7 +188,7 @@ export default function CalendarModal({ user, onClose }) {
                 Barcha obunalar
               </div>
               {subs.map((sub, i) => {
-                const endDate = calcEndDate(sub.startDate, sub.months, sub.weekDays);
+                const endDate = calcEndDate(sub.startDate, sub.months, sub.weekDays, sub.extraSessions);
                 const days = sub.weekDays?.map(d => weekDaysFull[d]).join(', ') || '—';
                 const c = SUB_COLORS[i % SUB_COLORS.length];
                 return (

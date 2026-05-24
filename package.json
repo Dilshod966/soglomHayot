@@ -12,7 +12,11 @@
     "cap:open": "cap open android",
     "cap:run": "vite build && cap sync android && cap run android",
     "android": "vite build && cap sync android && cap open android",
-    "icons": "capacitor-assets generate --android --assetPath assets"
+    "build:kiosk": "vite build --mode kiosk",
+    "sync:kiosk": "vite build --mode kiosk && node scripts/sync-kiosk.mjs",
+    "android:kiosk": "vite build --mode kiosk && cap sync android && cap open android",
+    "icons": "capacitor-assets generate --android --assetPath assets",
+    "icons:kiosk": "node scripts/sync-kiosk-icons.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
@@ -23,6 +27,8 @@
     "@capacitor/preferences": "^6.0.3",
     "@capacitor/splash-screen": "^6.0.3",
     "@capacitor/status-bar": "^6.0.2",
+    "@supabase/supabase-js": "^2.45.4",
+    "@vladmandic/face-api": "^1.7.15",
     "date-fns": "^4.2.1",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
